@@ -2,6 +2,7 @@ import dotenv from "dotenv";
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
+import { readFileSync } from "fs";
 import otpRoutes from "./routes/otpRoutes.js";
 import roleRouter from "./routes/roleRouter.js";
 import donorRoutes from "./routes/donorRoutes.js";
@@ -28,6 +29,14 @@ app.use(express.json());
 app.use(cookieParser());
 
 app.use("/uploads", express.static("uploads"));
+
+// Root: shows that this is the backend and lists its API (from backend/api.json)
+const apiInfo = JSON.parse(
+  readFileSync(new URL("../api.json", import.meta.url), "utf8")
+);
+app.get("/", (_req, res) => {
+  res.json({ status: "ok", message: "AlAmal Platform backend is running", ...apiInfo });
+});
 
 app.use("/api/organizations", organizationRoutes);
 

@@ -1,0 +1,204 @@
+{
+  "project": "AlAmal Platform",
+  "part": "backend",
+  "description": "REST API لمنصة الأمل: تربط المرضى المحتاجين لأطراف صناعية بالمنظمات والمتبرعين.",
+  "stack": {
+    "runtime": "Node.js (ES Modules)",
+    "framework": "Express 5",
+    "database": "PostgreSQL via Prisma ORM",
+    "validation": "Zod",
+    "auth": "Email OTP / Magic Link + JWT stored in httpOnly cookie \"token\"",
+    "payments": "Stripe",
+    "file_storage": "Cloudinary",
+    "email": "Nodemailer / Brevo"
+  },
+  "run": {
+    "install": "npm install",
+    "dev": "npm run dev",
+    "start": "npm start",
+    "seed": "npm run seed",
+    "entry": "src/index.js",
+    "default_port": 5000
+  },
+  "env": [
+    "DATABASE_URL",
+    "JWT_SECRET",
+    "FRONTEND_BASE_URL",
+    "CLOUDINARY_CLOUD_NAME",
+    "CLOUDINARY_API_KEY",
+    "CLOUDINARY_API_SECRET",
+    "EMAIL_USER",
+    "BREVO2_API_KEY",
+    "STRIPE_SECRET_KEY",
+    "PORT"
+  ],
+  "base_url": "http://localhost:5000/api",
+  "auth": {
+    "type": "cookie",
+    "cookie_name": "token",
+    "note": "Endpoints marked auth: true need the JWT cookie set by /api/otp/verify or /api/otp/magic-link. Send requests with credentials: 'include'.",
+    "errors": {
+      "401": "Access denied, token missing!",
+      "403": "Invalid token"
+    }
+  },
+  "enums": {
+    "UserRole": ["PATIENT", "ORGANIZATION", "DONOR"],
+    "UserStatus": ["PENDING", "ACTIVE", "SUSPENDED"],
+    "Gender": ["MALE", "FEMALE"],
+    "DisabilityType": ["RIGHT_ARM", "LEFT_ARM", "RIGHT_LEG", "LEFT_LEG", "RIGHT_HAND", "LEFT_HAND", "RIGHT_FOOT", "LEFT_FOOT"],
+    "RequestStatus": ["PENDING", "INPROGRESS", "ASSIGNED", "COMPLETED", "REJECTED"],
+    "CampaignsStatus": ["ACTIVE", "COMPLETED", "CANCELED"],
+    "DonationStatus": ["PENDING", "SUCCEEDED", "FAILED"]
+  },
+  "models": ["User", "EmailVerifications", "Patient", "Organization", "Request", "Prosthetic_Inventory", "Campaigns", "Donations", "Donor"],
+  "file_uploads": {
+    "field_name": "file",
+    "content_type": "multipart/form-data",
+    "max_size": "10 MB",
+    "allowed_types": ["jpeg", "jpg", "png", "gif", "webp", "bmp", "svg", "pdf", "doc", "docx"]
+  },
+  "endpoints": [
+    {
+      "group": "OTP / Authentication",
+      "prefix": "/api/otp",
+      "routes": [
+        { "method": "POST", "path": "/api/otp/request", "auth": false, "description": "Send a 6-digit OTP to the user's email", "body": { "username": "email" } },
+        { "method": "POST", "path": "/api/otp/verify", "auth": false, "description": "Verify the OTP and set the JWT cookie", "body": { "username": "email", "code": "string (6 digits)" } },
+        { "method": "POST", "path": "/api/otp/magic-link", "auth": false, "description": "Log in with a magic-link token and set the JWT cookie", "body": { "token": "string" } }
+      ]
+    },
+    {
+      "group": "Logout",
+      "prefix": "/api/logout",
+      "routes": [
+        { "method": "POST", "path": "/api/logout", "auth": false, "description": "Clear the auth cookie" }
+      ]
+    },
+    {
+      "group": "Roles",
+      "prefix": "/api/roles",
+      "routes": [
+        { "method": "POST", "path": "/api/roles/assign-role", "auth": true, "description": "Assign a role to the logged-in user", "body": { "role": "UserRole" } }
+      ]
+    },
+    {
+      "group": "Patient",
+      "prefix": "/api/patient",
+      "routes": [
+        { "method": "POST", "path": "/api/patient/upload-patient-files", "auth": false, "description": "Upload a medical report file", "content_type": "multipart/form-data", "body": { "file": "File" } },
+        {
+          "method": "POST", "path": "/api/patient/register", "auth": true, "description": "Register the logged-in user as a patient",
+          "body": {
+            "name": "string",
+            "Phone": "string (9-15 chars)",
+            "age": "number (5-40)",
+            "gender": "Gender",
+            "city": "string",
+            "disability_type": "DisabilityType",
+            "disability_percentage": "number (0-100)",
+            "medical_reports_url": "url"
+          }
+        },
+        { "method": "GET", "path": "/api/patient/prosthetic", "auth": false, "description": "List available prosthetics" },
+        { "method": "GET", "path": "/api/patient/requestDetails", "auth": true, "description": "Get the logged-in patient's request details" },
+        { "method": "PUT", "path": "/api/patient/requestDetails", "auth": true, "description": "Update the logged-in patient's request details", "body": "partial patient fields" }
+      ]
+    },
+    {
+      "group": "Donor",
+      "prefix": "/api/donor",
+      "routes": [
+        { "method": "POST", "path": "/api/donor/form", "auth": true, "description": "Create a donor profile", "body": { "name": "string (min 3)", "phone": "string (min 10)", "country": "string (min 3)", "gender": "Gender" } },
+        { "method": "GET", "path": "/api/donor/dashboard", "auth": true, "description": "Campaigns for the donor dashboard" },
+        { "method": "GET", "path": "/api/donor/my-donations", "auth": true, "description": "The logged-in donor's donations" },
+        { "method": "POST", "path": "/api/donor/create-payment", "auth": true, "description": "Create a Stripe PaymentIntent", "body": { "amount": "number" } },
+        { "method": "POST", "path": "/api/donor/confirm-donation", "auth": true, "description": "Record a donation after Stripe payment succeeds", "body": { "campaigns_id": "number", "amount": "number", "stripePaymentId": "string" } },
+        { "method": "GET", "path": "/api/donor/by-user/:userId", "auth": true, "description": "Get the donor profile for a user" }
+      ]
+    },
+    {
+      "group": "Organizations",
+      "prefix": "/api/organizations",
+      "routes": [
+        { "method": "POST", "path": "/api/organizations/upload", "auth": false, "description": "Upload an organization document", "content_type": "multipart/form-data", "body": { "file": "File" } },
+        {
+          "method": "POST", "path": "/api/organizations", "auth": false, "description": "Create an organization",
+          "body": {
+            "name": "string",
+            "type": "string",
+            "phone": "string (min 8)",
+            "address": "object (or JSON string)",
+            "user_id": "number | string",
+            "registrationCertificate": "url (optional)",
+            "professionalLicense": "url (optional)"
+          }
+        },
+        { "method": "GET", "path": "/api/organizations/by-user/:userId", "auth": false, "description": "Get the organization owned by a user" },
+        { "method": "GET", "path": "/api/organizations/:id", "auth": false, "description": "Get an organization by id" },
+        { "method": "GET", "path": "/api/organizations/:id/documents", "auth": false, "description": "Get an organization's documents" }
+      ]
+    },
+    {
+      "group": "Campaigns",
+      "prefix": "/api/campaigns",
+      "routes": [
+        { "method": "POST", "path": "/api/campaigns/upload", "auth": false, "description": "Upload a campaign image", "content_type": "multipart/form-data", "body": { "file": "File" } },
+        { "method": "GET", "path": "/api/campaigns/:orgId", "auth": false, "description": "All campaigns of an organization" },
+        { "method": "GET", "path": "/api/campaigns/:id/recent/campaigns", "auth": false, "description": "Recent campaigns of an organization", "query": { "limit": "number (optional)" } },
+        { "method": "GET", "path": "/api/campaigns/:id/active/campaigns", "auth": false, "description": "Active campaigns of an organization", "query": { "limit": "number (optional, default 3)" } },
+        {
+          "method": "POST", "path": "/api/campaigns", "auth": false, "description": "Create a campaign",
+          "body": {
+            "title": "string (3-100)",
+            "description": "string (20-1000)",
+            "target_amount": "integer (1-1,000,000)",
+            "image": "url",
+            "start_date": "date string",
+            "end_date": "date string (after start_date)",
+            "org_id": "number",
+            "status": "CampaignsStatus (optional, default ACTIVE)"
+          }
+        },
+        { "method": "PUT", "path": "/api/campaigns/:id", "auth": false, "description": "Update a campaign", "body": "any subset of the create fields" },
+        { "method": "DELETE", "path": "/api/campaigns/:id", "auth": false, "description": "Delete a campaign" }
+      ]
+    },
+    {
+      "group": "Prosthetics Inventory",
+      "prefix": "/api/prosthetics",
+      "routes": [
+        { "method": "POST", "path": "/api/prosthetics/create", "auth": false, "description": "Add a prosthetic to inventory", "body": { "name": "string", "details": "string", "org_id": "number", "quantity": "number" } },
+        { "method": "POST", "path": "/api/prosthetics/delete", "auth": false, "description": "Remove prosthetics from inventory", "body": { "name": "string", "details": "string", "count": "number" } },
+        { "method": "POST", "path": "/api/prosthetics/update", "auth": false, "description": "Update a prosthetic", "body": { "oldName": "string", "details": "string", "newName": "string", "newDetails": "string", "quantity": "number" } },
+        { "method": "GET", "path": "/api/prosthetics/organization/:id/granted", "auth": false, "description": "Prosthetics granted by an organization" },
+        { "method": "GET", "path": "/api/prosthetics/:id/recent/inventory", "auth": false, "description": "Recent inventory of an organization" }
+      ]
+    },
+    {
+      "group": "Requests",
+      "prefix": "/api/requests",
+      "routes": [
+        { "method": "GET", "path": "/api/requests/recent", "auth": false, "description": "Recent patient requests (all)", "query": { "limit": "number (optional)", "search": "string (optional)" } },
+        { "method": "GET", "path": "/api/requests/:id/recent", "auth": false, "description": "Recent requests for an organization", "query": { "limit": "number (optional)" } },
+        { "method": "PUT", "path": "/api/requests/:id/status", "auth": false, "description": "Change a request's status", "body": { "status": "RequestStatus", "inventory_id": "number (optional)", "organization_id": "number (optional)" } }
+      ]
+    },
+    {
+      "group": "Public (landing page)",
+      "prefix": "/api/public",
+      "routes": [
+        { "method": "GET", "path": "/api/public/campaigns", "auth": false, "description": "Active campaigns, newest first", "query": { "limit": "number (1-24, default 6)" } },
+        { "method": "GET", "path": "/api/public/campaigns/:id", "auth": false, "description": "One campaign that is not canceled" },
+        { "method": "GET", "path": "/api/public/stats", "auth": false, "description": "Platform totals", "response": { "organizations": "number", "activeCampaigns": "number", "completedRequests": "number", "totalRaised": "number", "donations": "number" } }
+      ]
+    },
+    {
+      "group": "Static files",
+      "prefix": "/uploads",
+      "routes": [
+        { "method": "GET", "path": "/uploads/*", "auth": false, "description": "Locally stored uploaded files" }
+      ]
+    }
+  ]
+}
